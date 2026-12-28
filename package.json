@@ -15,7 +15,8 @@
     "branding": {
       "icon": "ChartColumn"
     },
-    "server": "./server.ts"
+    "server": "./server.ts",
+    "app": "./app.tsx"
   },
   "bbMarketplace": {},
   "dependencies": {
