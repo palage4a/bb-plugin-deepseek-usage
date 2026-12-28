@@ -24,7 +24,7 @@ function DeepSeekMark({ className }: { className?: string }) {
 }
 
 export default definePluginApp((app) => {
-  app.experimental_providerIcon({
+  app.slots.experimental_providerIcon({
     providerKind: "agent",
     providerId: "DeepSeek",
     icon: DeepSeekMark,
