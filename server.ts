@@ -192,7 +192,6 @@ interface Ledger {
 }
 
 const LEDGER_KEY = "ledger";
-const SPEND_NOISE_USD = 0.005;
 
 /** Local calendar day (YYYY-MM-DD) the observation falls on. */
 function localDay(now: number): string {
@@ -332,8 +331,10 @@ export default async function plugin(bb: BbPluginApi) {
         for (const [currency, total] of totals) {
           const entry = applyObservation(ledger, currency, total, now);
           // The card renders window costs as USD, so spend windows are only
-          // built for USD; other currencies show in the plan label.
-          if (currency !== "USD" || entry.daySpent < SPEND_NOISE_USD) continue;
+          // built for USD; other currencies show in the plan label. The
+          // window is always emitted so the card never shows its generic
+          // "no usage limits" message for this account.
+          if (currency !== "USD") continue;
           const seen = entry.daySpent + Math.max(total, 0);
           windows.push({
             kind: "custom",
