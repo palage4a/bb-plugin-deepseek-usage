@@ -2,9 +2,9 @@
 //
 // Registers the DeepSeek mark bb draws wherever a provider icon appears
 // (Provider usage card, pickers). One whale path, two theme versions via the
-// CSS light-dark() function: DeepSeek's brand blue in the light theme and a
-// lighter periwinkle in the dark theme. The path is the platform.deepseek.com
-// favicon mark (the user-supplied favicon SVG, 50x50 viewBox).
+// CSS light-dark() function: black in the light theme and white in the dark
+// theme. The path is the platform.deepseek.com favicon mark (the user-supplied
+// favicon SVG, 50x50 viewBox).
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
 
 const DEEPSEEK_WHALE_PATH =
@@ -18,7 +18,7 @@ function DeepSeekMark({ className }: { className?: string }) {
       aria-hidden="true"
       style={{ display: "block" }}
     >
-      <path fill="light-dark(#4D6BFE, #A8BDFF)" d={DEEPSEEK_WHALE_PATH} />
+      <path fill="light-dark(#000000, #FFFFFF)" d={DEEPSEEK_WHALE_PATH} />
     </svg>
   );
 }
