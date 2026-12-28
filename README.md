@@ -24,9 +24,10 @@ is set — the card never shows 0%.
 
 The official DeepSeek API reports remaining balances only. The plugin records
 each observation; a later drop in a currency's balance counts as spend, a rise
-as a top-up. Currencies with recorded USD spend get a "Spent since <date>"
-window in the card (`$spent / $seen`). Day-by-day or per-model usage is not
-available from the public API.
+as a top-up. Currencies with USD spend recorded since local midnight get a
+"Spent today" window in the card (`$spent / $seen`); lifetime spend is kept in
+the ledger but not displayed. Day-by-day or per-model usage is not available
+from the public API.
 
 ## Verification
 

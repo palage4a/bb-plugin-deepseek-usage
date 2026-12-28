@@ -1,11 +1,11 @@
 // bb-plugin-deepseek-usage — DeepSeek platform balance in the Provider usage card.
 //
 // Publishes the provider-usage.v1 usage-source contract (listResources /
-// getResource, discoverable) so the Provider usage card lists DeepSeek next to
-// the signed-in providers. The official DeepSeek API exposes prepaid balances
-// only (GET /user/balance), so the plugin also keeps a small ledger: drops in
-// the observed balance between refreshes count as spend, and each currency
-// with recorded spend gets a "Spent since <date>" window in the card.
+// getResource, discoverable) so the Provider usage card lists DeepSeek inside
+// each machine group. The official DeepSeek API exposes prepaid balances only
+// (GET /user/balance), so the plugin also keeps a small ledger: drops in the
+// observed balance between refreshes count as spend, and a currency with
+// spend recorded since local midnight gets a "Spent today" window.
 //
 // The API key comes from the plugin's secret `apiKey` setting, falling back to
 // the DEEPSEEK_API_KEY environment variable of the bb server process.
@@ -181,8 +181,10 @@ async function fetchBalances(
 
 interface LedgerEntry {
   lastTotal: number;
-  spent: number;
   since: number;
+  lifetimeSpent: number;
+  day: string | null;
+  daySpent: number;
 }
 
 interface Ledger {
@@ -192,6 +194,32 @@ interface Ledger {
 const LEDGER_KEY = "ledger";
 const SPEND_NOISE_USD = 0.005;
 
+/** Local calendar day (YYYY-MM-DD) the observation falls on. */
+function localDay(now: number): string {
+  return new Date(now).toLocaleDateString("en-CA");
+}
+
+function readLedger(raw: unknown): Ledger {
+  const ledger: Ledger = { currencies: {} };
+  if (raw === null || typeof raw !== "object") return ledger;
+  const currencies = (raw as Ledger).currencies;
+  if (typeof currencies !== "object" || currencies === null) return ledger;
+  for (const [currency, entry] of Object.entries(
+    currencies as Record<string, Partial<LedgerEntry>>,
+  )) {
+    // Tolerates the v1 shape {lastTotal, spent, since}: spent folds into
+    // lifetimeSpent and the daily counters start empty on the next day.
+    ledger.currencies[currency] = {
+      lastTotal: entry.lastTotal ?? 0,
+      since: entry.since ?? Date.now(),
+      lifetimeSpent: entry.lifetimeSpent ?? (entry as { spent?: number }).spent ?? 0,
+      day: entry.day ?? null,
+      daySpent: entry.daySpent ?? 0,
+    };
+  }
+  return ledger;
+}
+
 function applyObservation(
   ledger: Ledger,
   currency: string,
@@ -200,11 +228,20 @@ function applyObservation(
 ): LedgerEntry {
   const entry = ledger.currencies[currency] ?? {
     lastTotal: total,
-    spent: 0,
     since: now,
+    lifetimeSpent: 0,
+    day: null,
+    daySpent: 0,
   };
+  const today = localDay(now);
+  if (entry.day !== today) {
+    entry.day = today;
+    entry.daySpent = 0;
+  }
   if (total < entry.lastTotal) {
-    entry.spent += entry.lastTotal - total;
+    const delta = entry.lastTotal - total;
+    entry.lifetimeSpent += delta;
+    entry.daySpent += delta;
     entry.lastTotal = total;
   } else if (total > entry.lastTotal) {
     entry.lastTotal = total;
@@ -218,13 +255,6 @@ const CURRENCY_SYMBOLS: Record<string, string> = { USD: "$", CNY: "¥" };
 function formatMoney(currency: string, amount: number): string {
   const symbol = CURRENCY_SYMBOLS[currency] ?? `${currency} `;
   return `${symbol}${amount.toFixed(2)}`;
-}
-
-function shortDate(epochMs: number): string {
-  return new Date(epochMs).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
 }
 
 // --- plugin ---
@@ -290,9 +320,7 @@ export default async function plugin(bb: BbPluginApi) {
         }
         const balance = await fetchBalances(apiKey, signal);
         const now = Date.now();
-        const ledger = ((await bb.storage.kv.get<Ledger>(LEDGER_KEY)) ?? {
-          currencies: {},
-        }) as Ledger;
+        const ledger = readLedger(await bb.storage.kv.get(LEDGER_KEY));
         const totals = new Map<string, number>();
         for (const info of balance.balance_infos) {
           const total = Number(info.total_balance);
@@ -305,17 +333,17 @@ export default async function plugin(bb: BbPluginApi) {
           const entry = applyObservation(ledger, currency, total, now);
           // The card renders window costs as USD, so spend windows are only
           // built for USD; other currencies show in the plan label.
-          if (currency !== "USD" || entry.spent < SPEND_NOISE_USD) continue;
-          const seen = entry.spent + Math.max(total, 0);
+          if (currency !== "USD" || entry.daySpent < SPEND_NOISE_USD) continue;
+          const seen = entry.daySpent + Math.max(total, 0);
           windows.push({
             kind: "custom",
-            id: "spent",
-            label: `Spent since ${shortDate(entry.since)}`,
-            usedPercent: seen > 0 ? (entry.spent / seen) * 100 : 0,
+            id: "spent-today",
+            label: "Spent today",
+            usedPercent: seen > 0 ? (entry.daySpent / seen) * 100 : 0,
             resetsAt: null,
             model: null,
             cost: {
-              usedUsdCents: Math.round(entry.spent * 100),
+              usedUsdCents: Math.round(entry.daySpent * 100),
               limitUsdCents: Math.max(1, Math.round(seen * 100)),
             },
           });
@@ -323,7 +351,7 @@ export default async function plugin(bb: BbPluginApi) {
         const nonzero = [...totals.entries()].filter(([, total]) => total > 0);
         const primary = nonzero.find(([currency]) => currency === "USD") ?? nonzero[0];
         const label = primary
-          ? "Prepaid " +
+          ? "Balance " +
             formatMoney(primary[0], primary[1]) +
             (balance.is_available ? "" : " (paused)")
           : "No balance reported";
@@ -439,10 +467,7 @@ export default async function plugin(bb: BbPluginApi) {
           );
         return {
           exitCode: 0,
-          stdout: [
-            `Balance: ${value.usage.planLabel ?? "unknown"}`,
-            ...spent,
-          ].join("\n"),
+          stdout: [value.usage.planLabel ?? "unknown", ...spent].join("\n"),
         };
       }
       return { exitCode: 0, stdout: JSON.stringify(value) };
